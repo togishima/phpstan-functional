@@ -1,0 +1,6 @@
+includes:
+    - phpstan.neon
+parameters:
+    functional:
+        includeNamespaces!:
+            - 'App\Domain'

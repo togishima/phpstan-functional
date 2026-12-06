@@ -1,0 +1,12 @@
+# Standalone sample project (design §10): clean domain code plus legacy code,
+# consumed exactly like a user project would consume the package.
+includes:
+    - ../../../presets/recommended.neon
+
+parameters:
+    level: 8
+    paths:
+        - src
+    functional:
+        includeNamespaces:
+            - 'Shop'

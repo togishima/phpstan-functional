@@ -1,0 +1,101 @@
+# phpstan-functional: parameters, schema and rule registrations.
+#
+# Including this file alone registers the services but enables NO rule: every rule is
+# switched on through functional.rules (presets/recommended.neon enables all MVP rules).
+# The package deliberately has no extra.phpstan.includes so that
+# phpstan/extension-installer never enables it implicitly.
+
+parameters:
+    functional:
+        # Namespaces (lexical scope of the analysed code) to check. Empty list = all.
+        # Empty/whitespace/backslash-only entries are rejected.
+        includeNamespaces: []
+        # Namespaces to skip. Exclusion wins over inclusion.
+        excludeNamespaces: []
+        # Files/directories (or fnmatch patterns without FNM_PATHNAME, so `*` crosses `/`,
+        # matching PHPStan's excludePaths) to skip. Relative paths are resolved against
+        # the directory of the config file that declares them.
+        excludePaths: []
+        # functional.requireReadonly: a #[Mutable] property must also be private.
+        mutableMustBePrivate: false
+        # Per-rule switches (the key is the identifier without the "functional." prefix).
+        rules:
+            requireReadonly: false
+            invalidMutable: false
+            explicitMutation: false
+            noSetter: false
+            noReference: false
+            mutableStaticState: false
+
+parametersSchema:
+    functional: structure([
+        includeNamespaces: listOf(schema(string(), pattern('.*[^\\\s].*')))
+        excludeNamespaces: listOf(schema(string(), pattern('.*[^\\\s].*')))
+        excludePaths: listOf(string())
+        mutableMustBePrivate: bool()
+        rules: structure([
+            requireReadonly: bool()
+            invalidMutable: bool()
+            explicitMutation: bool()
+            noSetter: bool()
+            noReference: bool()
+            mutableStaticState: bool()
+        ])
+    ])
+
+# Resolve relative functional.excludePaths entries against the declaring config file,
+# like PHPStan does for its own parameters.excludePaths.
+expandRelativePaths:
+    - '[parameters][functional][excludePaths][]'
+
+conditionalTags:
+    PhpstanFunctional\Rule\RequireReadonlyRule:
+        phpstan.rules.rule: %functional.rules.requireReadonly%
+    PhpstanFunctional\Rule\InvalidMutablePropertyRule:
+        phpstan.rules.rule: %functional.rules.invalidMutable%
+    PhpstanFunctional\Rule\InvalidMutatesMethodRule:
+        phpstan.rules.rule: %functional.rules.invalidMutable%
+    PhpstanFunctional\Rule\ExplicitMutationRule:
+        phpstan.rules.rule: %functional.rules.explicitMutation%
+    PhpstanFunctional\Rule\ExplicitMutationUnsetRule:
+        phpstan.rules.rule: %functional.rules.explicitMutation%
+    PhpstanFunctional\Rule\ExplicitMutationForeachRule:
+        phpstan.rules.rule: %functional.rules.explicitMutation%
+    PhpstanFunctional\Rule\NoSetterRule:
+        phpstan.rules.rule: %functional.rules.noSetter%
+    PhpstanFunctional\Rule\NoReferenceRule:
+        phpstan.rules.rule: %functional.rules.noReference%
+    PhpstanFunctional\Rule\NoReferenceAssignRule:
+        phpstan.rules.rule: %functional.rules.noReference%
+    PhpstanFunctional\Rule\NoReferenceForeachRule:
+        phpstan.rules.rule: %functional.rules.noReference%
+    PhpstanFunctional\Rule\NoReferenceArrayItemRule:
+        phpstan.rules.rule: %functional.rules.noReference%
+    PhpstanFunctional\Rule\MutableStaticStateRule:
+        phpstan.rules.rule: %functional.rules.mutableStaticState%
+
+services:
+    -
+        class: PhpstanFunctional\Support\ScopeFilter
+        arguments:
+            includeNamespaces: %functional.includeNamespaces%
+            excludeNamespaces: %functional.excludeNamespaces%
+            excludePaths: %functional.excludePaths%
+            baseDirectory: %currentWorkingDirectory%
+    - PhpstanFunctional\Support\ExplicitMutationChecker
+
+    -
+        class: PhpstanFunctional\Rule\RequireReadonlyRule
+        arguments:
+            mutableMustBePrivate: %functional.mutableMustBePrivate%
+    - PhpstanFunctional\Rule\InvalidMutablePropertyRule
+    - PhpstanFunctional\Rule\InvalidMutatesMethodRule
+    - PhpstanFunctional\Rule\ExplicitMutationRule
+    - PhpstanFunctional\Rule\ExplicitMutationUnsetRule
+    - PhpstanFunctional\Rule\ExplicitMutationForeachRule
+    - PhpstanFunctional\Rule\NoSetterRule
+    - PhpstanFunctional\Rule\NoReferenceRule
+    - PhpstanFunctional\Rule\NoReferenceAssignRule
+    - PhpstanFunctional\Rule\NoReferenceForeachRule
+    - PhpstanFunctional\Rule\NoReferenceArrayItemRule
+    - PhpstanFunctional\Rule\MutableStaticStateRule

@@ -1,0 +1,41 @@
+{
+    "name": "phpstan-functional/rules",
+    "description": "PHPStan rules for pragmatic functional programming in PHP (immutable by default, explicit mutation).",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "phpstan-functional/attributes": "@dev",
+        "phpstan/phpstan": "^2.1.18"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../attributes",
+            "options": {
+                "symlink": true
+            }
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "PhpstanFunctional\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "PhpstanFunctional\\Tests\\": "tests/"
+        },
+        "classmap": [
+            "tests/Fixtures/"
+        ]
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "config": {
+        "sort-packages": true
+    }
+}

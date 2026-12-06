@@ -1,0 +1,35 @@
+# Static analysis of this package itself (not the shipped configuration).
+includes:
+    - phar://phpstan.phar/conf/bleedingEdge.neon
+
+parameters:
+    level: max
+    paths:
+        - src
+        - tests
+    excludePaths:
+        - tests/Fixtures
+        - tests/Integration/sample-project
+    ignoreErrors:
+        -
+            # The P0 probe listens on every Node so it narrows ClassPropertyNode, and Scope has
+            # no public "am I in a property hook" API (2.1.18 – 2.4.0) so it also narrows
+            # getFunction() to PhpMethodFromParserNodeReflection.
+            identifier: phpstanApi.instanceofAssumption
+            path: tests/Probe/WriteNodeProbeRule.php
+            count: 2
+        -
+            # Scope has no public "am I in a property hook" API (2.1.18 – 2.4.0), so the set-hook
+            # exemption narrows getFunction() to the @api PhpMethodFromParserNodeReflection. If that
+            # assumption ever breaks, the exemption silently stops applying and writes inside set
+            # hooks get reported (fails closed), which the hooks fixture test would catch.
+            identifier: phpstanApi.instanceofAssumption
+            path: src/Support/ExplicitMutationChecker.php
+            count: 1
+        -
+            # Test-only fan-out to several Rule<T> instances: Rule's template is invariant, so a
+            # Rule<covariant Node> cannot be called with the narrowed node, and since 2.4 the
+            # Scope parameter is an intersection type that does not exist on the 2.1.18 floor.
+            identifier: argument.type
+            path: tests/Support/CompositeRule.php
+            count: 1

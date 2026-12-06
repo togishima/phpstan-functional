@@ -1,0 +1,16 @@
+# End-to-end fixture: consumes the package exactly like a user would (design §3).
+includes:
+    - ../../../presets/recommended.neon
+
+parameters:
+    level: 8
+    paths:
+        - src
+    functional:
+        includeNamespaces:
+            # Written exactly as in design §3 (single-quoted, doubled backslashes).
+            - 'App\\Domain\\'
+        excludeNamespaces: []
+        excludePaths:
+            # Relative to this file (functional.excludePaths is registered in expandRelativePaths).
+            - src/Domain/Generated

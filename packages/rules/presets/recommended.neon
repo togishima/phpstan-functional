@@ -1,0 +1,16 @@
+# Recommended preset (v0.1): every implemented MVP rule, design §4 "推奨設定 ON".
+# Contains only implemented rules. Override any switch in your own config, e.g.
+#   parameters: { functional: { rules: { noSetter: false } } }
+includes:
+    - ../config/services.neon
+
+parameters:
+    functional:
+        mutableMustBePrivate: true
+        rules:
+            requireReadonly: true
+            invalidMutable: true
+            explicitMutation: true
+            noSetter: true
+            noReference: true
+            mutableStaticState: true

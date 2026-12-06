@@ -1,0 +1,6 @@
+includes:
+    - ../../../presets/recommended.neon
+parameters:
+    paths: [src]
+    functional:
+        includeNamespace: []
