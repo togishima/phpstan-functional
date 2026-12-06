@@ -18,6 +18,16 @@ parameters:
         excludePaths: []
         # functional.requireReadonly: a #[Mutable] property must also be private.
         mutableMustBePrivate: false
+        # functional.noMutablePropertyType: additional mutable classes/interfaces (FQCN).
+        # Subclasses/implementations count. Added to the built-in denylist.
+        mutableTypes: []
+        # functional.noMutablePropertyType: classes/interfaces to treat as immutable (FQCN).
+        # Wins over every other classification, including the built-in denylist.
+        immutableTypes: []
+        # functional.noMutablePropertyType: also report types that cannot be classified
+        # (mixed, object, interfaces, non-final classes, ...). Fail-open (false) by default;
+        # presets/strict.neon turns it on.
+        reportUnknownTypes: false
         # Per-rule switches (the key is the identifier without the "functional." prefix).
         rules:
             requireReadonly: false
@@ -26,6 +36,8 @@ parameters:
             noSetter: false
             noReference: false
             mutableStaticState: false
+            noMutablePropertyType: false
+            immutableParameter: false
 
 parametersSchema:
     functional: structure([
@@ -33,6 +45,9 @@ parametersSchema:
         excludeNamespaces: listOf(schema(string(), pattern('.*[^\\\s].*')))
         excludePaths: listOf(string())
         mutableMustBePrivate: bool()
+        mutableTypes: listOf(string())
+        immutableTypes: listOf(string())
+        reportUnknownTypes: bool()
         rules: structure([
             requireReadonly: bool()
             invalidMutable: bool()
@@ -40,6 +55,8 @@ parametersSchema:
             noSetter: bool()
             noReference: bool()
             mutableStaticState: bool()
+            noMutablePropertyType: bool()
+            immutableParameter: bool()
         ])
     ])
 
@@ -73,6 +90,18 @@ conditionalTags:
         phpstan.rules.rule: %functional.rules.noReference%
     PhpstanFunctional\Rule\MutableStaticStateRule:
         phpstan.rules.rule: %functional.rules.mutableStaticState%
+    PhpstanFunctional\Rule\NoMutablePropertyTypeRule:
+        phpstan.rules.rule: %functional.rules.noMutablePropertyType%
+    PhpstanFunctional\Rule\InvalidMutableParameterRule:
+        phpstan.rules.rule: %functional.rules.invalidMutable%
+    PhpstanFunctional\Rule\ImmutableParameterRule:
+        phpstan.rules.rule: %functional.rules.immutableParameter%
+    PhpstanFunctional\Rule\ImmutableParameterClosureRule:
+        phpstan.rules.rule: %functional.rules.immutableParameter%
+    PhpstanFunctional\Collector\ClosureStructureCollector:
+        phpstan.collector: %functional.rules.immutableParameter%
+    PhpstanFunctional\Collector\ClosureParameterMutationCollector:
+        phpstan.collector: %functional.rules.immutableParameter%
 
 services:
     -
@@ -99,3 +128,19 @@ services:
     - PhpstanFunctional\Rule\NoReferenceForeachRule
     - PhpstanFunctional\Rule\NoReferenceArrayItemRule
     - PhpstanFunctional\Rule\MutableStaticStateRule
+
+    -
+        class: PhpstanFunctional\Support\TypeMutabilityClassifier
+        arguments:
+            mutableTypes: %functional.mutableTypes%
+            immutableTypes: %functional.immutableTypes%
+    - PhpstanFunctional\Support\ParameterMutationFinder
+    -
+        class: PhpstanFunctional\Rule\NoMutablePropertyTypeRule
+        arguments:
+            reportUnknownTypes: %functional.reportUnknownTypes%
+    - PhpstanFunctional\Rule\InvalidMutableParameterRule
+    - PhpstanFunctional\Rule\ImmutableParameterRule
+    - PhpstanFunctional\Rule\ImmutableParameterClosureRule
+    - PhpstanFunctional\Collector\ClosureStructureCollector
+    - PhpstanFunctional\Collector\ClosureParameterMutationCollector

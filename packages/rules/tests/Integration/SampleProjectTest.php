@@ -146,6 +146,120 @@ final class SampleProjectTest extends TestCase
         self::assertNotContains([$extra, 12, 'functional.requireReadonly'], $off);
     }
 
+    /**
+     * A Shop\Domain class that triggers both P2 rules: line 10 (known mutable property type),
+     * line 11 (unknown type, reported only with reportUnknownTypes) and line 16 (write to a
+     * parameter).
+     */
+    private function p2Sample(): string
+    {
+        $file = $this->tmp . '/P2Sample.php';
+        file_put_contents($file, <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Shop\Domain;
+
+            final readonly class P2Sample
+            {
+                public function __construct(
+                    public \DateTime $at,
+                    public mixed $any,
+                ) {}
+
+                public function touch(\stdClass $box): void
+                {
+                    $box->value = 1;
+                }
+            }
+            PHP);
+
+        return $file;
+    }
+
+    /**
+     * A standalone config like a user's: only presets/strict.neon is included (it includes
+     * recommended itself), the sample project's sources and $extraPath are analysed.
+     *
+     * @param string $functional extra lines under `parameters.functional` (8-space indented)
+     */
+    private function strictConfig(string $extraPath, string $functional = ''): string
+    {
+        $file = $this->tmp . '/strict-' . bin2hex(random_bytes(4)) . '.neon';
+        file_put_contents($file, sprintf(
+            "includes:\n    - %s\nparameters:\n    level: 8\n    paths:\n        - %s\n        - %s\n    functional:\n        includeNamespaces:\n            - 'Shop'\n%s",
+            realpath(self::PACKAGE_ROOT . '/presets/strict.neon'),
+            realpath(self::PROJECT . '/src'),
+            $extraPath,
+            $functional,
+        ));
+
+        return $file;
+    }
+
+    public function testRecommendedPresetDoesNotEnableP2Rules(): void
+    {
+        $file = $this->p2Sample();
+        [, $errors] = $this->analyse($this->config("parameters:\n    paths:\n        - {$file}\n"));
+
+        self::assertSame([], array_values(array_filter(
+            $errors,
+            static fn (array $e): bool => $e[0] === $file && in_array($e[2], ['functional.noMutablePropertyType', 'functional.immutableParameter'], true),
+        )));
+    }
+
+    public function testStrictPresetEnablesP2Rules(): void
+    {
+        $file = $this->p2Sample();
+
+        [, $errors] = $this->analyse($this->strictConfig($file));
+        self::assertContains([$file, 10, 'functional.noMutablePropertyType'], $errors);
+        self::assertContains([$file, 11, 'functional.noMutablePropertyType'], $errors, 'strict reports unknown types');
+        self::assertContains([$file, 16, 'functional.immutableParameter'], $errors);
+        // Strict includes recommended: the MVP rules still run on the sample project.
+        self::assertSame(self::LEGACY, $this->errorsIn($errors, 'src/Legacy/Cart.php'));
+        self::assertSame([], $this->errorsIn($errors, 'src/Domain/'));
+
+        [, $noUnknown] = $this->analyse($this->strictConfig($file, "        reportUnknownTypes: false\n"));
+        self::assertContains([$file, 10, 'functional.noMutablePropertyType'], $noUnknown);
+        self::assertNotContains([$file, 11, 'functional.noMutablePropertyType'], $noUnknown, 'fail-open when reportUnknownTypes is off');
+
+        [, $noParams] = $this->analyse($this->strictConfig($file, "        rules:\n            immutableParameter: false\n"));
+        self::assertNotContains([$file, 16, 'functional.immutableParameter'], $noParams);
+        self::assertContains([$file, 10, 'functional.noMutablePropertyType'], $noParams);
+    }
+
+    public function testConfiguredMutableTypesAreAppliedFromNeon(): void
+    {
+        $file = $this->tmp . '/Registry.php';
+        file_put_contents($file, <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Shop\Domain;
+
+            final class Registry {}
+
+            final class Holder
+            {
+                public function __construct(
+                    public readonly Registry $registry,
+                ) {}
+            }
+            PHP);
+
+        [, $without] = $this->analyse($this->strictConfig($file));
+        self::assertNotContains([$file, 12, 'functional.noMutablePropertyType'], $without, 'Registry is final without state: immutable by evidence');
+
+        [, $with] = $this->analyse($this->strictConfig($file, "        mutableTypes:\n            - 'Shop\\Domain\\Registry'\n"));
+        self::assertContains([$file, 12, 'functional.noMutablePropertyType'], $with);
+
+        [, $immutable] = $this->analyse($this->strictConfig($file, "        immutableTypes:\n            - 'DateTime'\n"));
+        self::assertNotContains([$file, 12, 'functional.noMutablePropertyType'], $immutable);
+    }
+
     public function testIgnoreErrorsByIdentifier(): void
     {
         [, $errors] = $this->analyse($this->config(<<<'NEON'

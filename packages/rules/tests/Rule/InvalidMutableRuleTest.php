@@ -6,6 +6,7 @@ namespace PhpstanFunctional\Tests\Rule;
 
 use PHPStan\Rules\Rule;
 use PHPStan\Testing\RuleTestCase;
+use PhpstanFunctional\Rule\InvalidMutableParameterRule;
 use PhpstanFunctional\Rule\InvalidMutablePropertyRule;
 use PhpstanFunctional\Rule\InvalidMutatesMethodRule;
 use PhpstanFunctional\Support\ScopeFilter;
@@ -29,6 +30,7 @@ final class InvalidMutableRuleTest extends RuleTestCase
         return new CompositeRule([
             new InvalidMutablePropertyRule($scopeFilter),
             new InvalidMutatesMethodRule($scopeFilter),
+            new InvalidMutableParameterRule($scopeFilter),
         ]);
     }
 
@@ -51,9 +53,15 @@ final class InvalidMutableRuleTest extends RuleTestCase
             [100, '#[Mutates] on method Invalid::mutatesBlank() has an empty reason.'],
             [103, '#[Mutates] on method Invalid::mutatesEmptyConstant() has an empty reason.'],
             [106, '#[Mutates] is declared more than once on method Invalid::mutatesTwice().'],
-            [111, '#[Mutable] is not allowed on parameter $mutableParameter of method Invalid::parameters(); only properties (incl. promoted constructor parameters) are supported.'],
-            [112, '#[Mutates] is not allowed on parameter $mutatesParameter of method Invalid::parameters(); only properties (incl. promoted constructor parameters) are supported.'],
-            [119, '#[Mutable] on property ReadonlyClass::$value contradicts its readonly class.'],
+            [112, '#[Mutates] is not allowed on parameter $mutatesParameter of method Invalid::parameters(); it marks methods.'],
+            [113, '#[Mutable] on parameter $missingReason of method Invalid::parameters() requires a reason.'],
+            [114, '#[Mutable] on parameter $blankReason of method Invalid::parameters() has an empty reason.'],
+            [115, '#[Mutable] on parameter $unresolvedReason of method Invalid::parameters() must have a reason that resolves to a known string.'],
+            [116, '#[Mutable] is declared more than once on parameter $twice of method Invalid::parameters().'],
+            [119, '#[Mutable] on parameter $inClosure of closure requires a reason.'],
+            [120, '#[Mutates] is not allowed on parameter $inArrow of arrow function; it marks methods.'],
+            [124, '#[Mutable] on parameter $bad of function withParameter() requires a reason.'],
+            [129, '#[Mutable] on property ReadonlyClass::$value contradicts its readonly class.'],
         ], self::NS);
     }
 

@@ -14,10 +14,18 @@ Misuse of `#[Mutable]` / `#[Mutates]` (design §5.1).
 | Duplicate | two `#[Mutable]` on one property, two `#[Mutates]` on one method | `#[Mutable] is declared more than once on property X::$a.` |
 | `#[Mutates]` on a property | | `#[Mutates] is not allowed on property X::$a; it marks methods.` |
 | `#[Mutable]` on a method | | `#[Mutable] is not allowed on method X::m(); it marks properties.` |
-| Either attribute on a non-promoted parameter | `function f(#[Mutable(...)] Order $o)` | `#[Mutable] is not allowed on parameter $o of method X::f(); ...` |
+| `#[Mutable]` on a non-promoted parameter (allowed since v0.2, §6.2): missing, blank or unresolvable reason; duplicates | `function f(#[Mutable] Order $o)` | `#[Mutable] on parameter $o of method X::f() requires a reason.` |
+| `#[Mutates]` on a parameter | `function f(#[Mutates(reason: '...')] Order $o)` | `#[Mutates] is not allowed on parameter $o of method X::f(); it marks methods.` |
 
 Promoted constructor parameters are properties. `#[Mutable]` is allowed on them, and they
 are checked like declared properties.
+
+`#[Mutable]` on a parameter (functions, methods, closures, arrow functions, property
+hooks) is the exemption of [`functional.immutableParameter`](functional.immutableParameter.md).
+It targets `Attribute::TARGET_PARAMETER` since v0.2; it is **not** reported as a wrong
+target any more (v0.1 reported every `#[Mutable]` on a parameter). Reasons are validated
+with the same rule as on properties (see below). Closure parameters are read from the AST,
+because PHPStan reflection exposes no attributes for them.
 
 Attribute names are resolved: `use ... as Alias` and fully qualified names count, and a
 foreign `Other\Mutable` is not ours.
@@ -76,8 +84,7 @@ To keep a single diagnostic per defect, ignore one of the two identifiers for yo
 
 - **Static properties:** skipped. `#[Mutable]` there has no effect and
   `functional.mutableStaticState` already reports the declaration.
-- **Attributes elsewhere:** on classes, class constants, enum cases, functions, closures and
-  property hooks. PHPStan core reports wrong targets there (`attribute.target`).
+- **Attributes elsewhere:** on classes, class constants, enum cases and functions. PHPStan core reports wrong targets there (`attribute.target`).
 - **Pointless `#[Mutates]`:** on a method that never writes, on a constructor, or on a static
   method. Not reported.
 - **`#[Mutates]` on interfaces/abstract methods:** allowed, but it does **not** carry over to

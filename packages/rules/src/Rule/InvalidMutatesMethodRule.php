@@ -14,14 +14,13 @@ use PhpstanFunctional\Support\ScopeFilter;
 
 /**
  * functional.invalidMutable (method side) — misuse of #[Mutates] / #[Mutable] on
- * methods and their non-promoted parameters:
+ * methods:
  *
  * - #[Mutates] without a reason, with a blank reason, or with an unresolvable reason;
  * - #[Mutates] repeated on the same method;
- * - #[Mutable] on a method (it marks properties);
- * - #[Mutable] / #[Mutates] on a non-promoted parameter (parameter targets are Next,
- *   design §6.2). Promoted parameters are properties and are checked by
- *   InvalidMutablePropertyRule.
+ * - #[Mutable] on a method (it marks properties and parameters).
+ *
+ * Parameters are checked by InvalidMutableParameterRule.
  *
  * @implements Rule<InClassMethodNode>
  */
@@ -67,29 +66,6 @@ final readonly class InvalidMutatesMethodRule implements Rule
             $error = InvalidMutablePropertyRule::reasonError('#[Mutates]', $subject, MutabilityAttributes::reasonStatus($attribute));
             if ($error !== null) {
                 $errors[] = $error;
-            }
-        }
-
-        foreach ($node->getOriginalNode()->params as $param) {
-            if ($param->flags !== 0 || !$param->var instanceof Node\Expr\Variable || !is_string($param->var->name)) {
-                continue;
-            }
-            foreach ($param->attrGroups as $attrGroup) {
-                foreach ($attrGroup->attrs as $attr) {
-                    $name = $attr->name->toString();
-                    if (strcasecmp($name, MutabilityAttributes::MUTABLE) !== 0 && strcasecmp($name, MutabilityAttributes::MUTATES) !== 0) {
-                        continue;
-                    }
-                    $errors[] = RuleErrorBuilder::message(sprintf(
-                        '#[%s] is not allowed on parameter $%s of %s; only properties (incl. promoted constructor parameters) are supported.',
-                        MutabilityAttributes::shortName($name),
-                        $param->var->name,
-                        $subject,
-                    ))
-                        ->identifier(InvalidMutablePropertyRule::IDENTIFIER)
-                        ->line($param->getStartLine())
-                        ->build();
-                }
             }
         }
 

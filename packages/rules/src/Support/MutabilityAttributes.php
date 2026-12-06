@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PhpstanFunctional\Support;
 
 use PHPStan\Reflection\AttributeReflection;
+use PHPStan\Type\Type;
 use PhpstanFunctional\Attribute\Mutable;
 use PhpstanFunctional\Attribute\Mutates;
 
@@ -67,11 +68,19 @@ final class MutabilityAttributes
     public static function reasonStatus(AttributeReflection $attribute): ReasonStatus
     {
         $arguments = $attribute->getArgumentTypes();
-        if (!array_key_exists('reason', $arguments)) {
+
+        return self::reasonStatusOfType($arguments['reason'] ?? null);
+    }
+
+    /**
+     * @param Type|null $type the resolved type of the `reason` argument, null when it is absent
+     */
+    public static function reasonStatusOfType(?Type $type): ReasonStatus
+    {
+        if ($type === null) {
             return ReasonStatus::Missing;
         }
 
-        $type = $arguments['reason'];
         $strings = $type->getConstantStrings();
         if (count($strings) !== 1 || !$type->isString()->yes()) {
             return ReasonStatus::Unresolved;

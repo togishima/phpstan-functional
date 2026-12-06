@@ -4,9 +4,11 @@ PHPStan rules for pragmatic functional programming in PHP: **immutable by defaul
 explicit mutation**. This is a set of static checks for CI, not a language extension. See
 [docs/design.md](docs/design.md).
 
-**Status: v0.1 (MVP, unreleased).** All six MVP rules are implemented. Compatibility and the
+**Status: v0.2 (unreleased).** All six MVP rules and the two opt-in P2 rules
+(`noMutablePropertyType`, `immutableParameter`) are implemented. Compatibility and the
 spike results are in [ADR 0001](docs/adr/0001-p0-feasibility.md). P1 decisions and
-performance numbers are in [docs/p1-note.md](docs/p1-note.md). A passing analysis is not a
+performance numbers are in [docs/p1-note.md](docs/p1-note.md), P2 decisions in
+[docs/p2-note.md](docs/p2-note.md). A passing analysis is not a
 proof of immutability; each rule page lists what it does **not** analyse.
 
 ## Install
@@ -67,6 +69,22 @@ parameters:
 | `functional.rules.mutableStaticState` | `false` | `true` |
 | `functional.mutableMustBePrivate` | `false` | `true` |
 
+`presets/strict.neon` includes the recommended preset and additionally enables
+`noMutablePropertyType` and `immutableParameter` and `reportUnknownTypes`. Include **one**
+preset (strict already includes recommended; including both is a PHPStan error):
+
+```neon
+includes:
+    - vendor/phpstan-functional/rules/presets/strict.neon
+```
+
+| Parameter | `config/services.neon` | `recommended.neon` | `strict.neon` |
+|---|---|---|---|
+| `functional.rules.noMutablePropertyType` | `false` | `false` | `true` |
+| `functional.rules.immutableParameter` | `false` | `false` | `true` |
+| `functional.reportUnknownTypes` | `false` | `false` | `true` |
+| `functional.mutableTypes` / `functional.immutableTypes` | `[]` | `[]` | `[]` |
+
 Including only `config/services.neon` registers the services but enables no rule. All keys
 are validated by `parametersSchema`, so a typo in a key is a configuration error.
 
@@ -80,6 +98,8 @@ are validated by `parametersSchema`, so a typo in a key is a configuration error
 | [`functional.noSetter`](docs/rules/functional.noSetter.md) | No public/protected `setX()` methods, no `__set` |
 | [`functional.noReference`](docs/rules/functional.noReference.md) | No `&` parameters, return-by-ref, `=&`, foreach by-ref, `use (&$x)`, `[&$x]` |
 | [`functional.mutableStaticState`](docs/rules/functional.mutableStaticState.md) | No static properties |
+| [`functional.noMutablePropertyType`](docs/rules/functional.noMutablePropertyType.md) | *(opt-in, strict preset)* Properties must not hold known mutable types (`DateTime`, `ArrayObject`, ...), also inside unions and arrays |
+| [`functional.immutableParameter`](docs/rules/functional.immutableParameter.md) | *(opt-in, strict preset)* Parameters are read-only unless `#[Mutable]`: no writes, `#[Mutates]` calls or by-reference passing |
 
 Identifiers are stable. Use them in `ignoreErrors` and in baselines.
 
@@ -102,7 +122,17 @@ final class Counter
 }
 ```
 
-Both declarations are required, and neither replaces the other. A reason must resolve to a
+`#[Mutable]` can also mark a **parameter** the function intentionally modifies
+(`functional.immutableParameter`, since v0.2):
+
+```php
+function cancel(#[Mutable(reason: 'Command updates its argument')] Order $order): void
+{
+    $order->cancel();
+}
+```
+
+For properties, both declarations are required, and neither replaces the other. A reason must resolve to a
 non-blank string, normally a literal. There is no class-wide permission in the MVP.
 
 ## Adoption (design §9)
@@ -138,11 +168,11 @@ Live side-by-side runs of `shipmonk/phpstan-rules`, `phpstan/phpstan-strict-rule
 
 ## Layout
 
-- `packages/attributes`: `phpstan-functional/attributes`, holding `#[Mutable]` and
+- `packages/attributes`: `phpstan-functional/attributes`, holding `#[Mutable]` (properties and, since v0.2, parameters) and
   `#[Mutates]`. PHPStan-independent.
 - `packages/rules`: `phpstan-functional/rules`, holding the rules, `config/services.neon`
   and `presets/`.
-- `docs/`: the design, ADRs, the rule pages and the P1 note.
+- `docs/`: the design, ADRs, the rule pages and the P1/P2 notes.
 
 ## Development
 

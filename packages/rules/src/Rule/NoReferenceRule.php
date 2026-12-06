@@ -81,7 +81,10 @@ final readonly class NoReferenceRule implements Rule
         return $errors;
     }
 
-    private static function describe(FunctionLike $node, Scope $scope): string
+    /**
+     * e.g. `method App\Order::cancel()`, `function App\f()`, `closure`, `set hook in class App\Order`.
+     */
+    public static function describe(FunctionLike $node, Scope $scope): string
     {
         $class = $scope->isInClass() ? $scope->getClassReflection() : null;
         $className = $class === null ? '' : ($class->isAnonymous() ? 'class@anonymous' : $class->getDisplayName());

@@ -108,10 +108,20 @@ final class Invalid
     public function mutatesTwice(): void {}
 
     public function parameters(
-        #[Mutable(reason: 'Parameter targets are Next (design 6.2)')] int $mutableParameter, // E
+        #[Mutable(reason: 'Valid on a parameter since v0.2 (design 6.2)')] int $mutableParameter,
         #[Mutates(reason: 'Never valid on a parameter')] int $mutatesParameter, // E
-    ): void {}
+        #[Mutable] int $missingReason, // E
+        #[Mutable(reason: '   ')] int $blankReason, // E
+        #[Mutable(reason: UNDEFINED_REASON_CONSTANT)] int $unresolvedReason, // E
+        #[Mutable(reason: 'First')] #[Mutable(reason: 'Second')] int $twice, // E
+        #[Mutable(reason: GLOBAL_REASON)] int $constantReason,
+    ): void {
+        $closure = function (#[Mutable] int $inClosure): void {}; // E
+        $arrow = fn (#[Mutates(reason: 'No')] int $inArrow): int => $inArrow; // E
+    }
 }
+
+function withParameter(#[Mutable(reason: 'Command updates its argument')] \stdClass $ok, #[Mutable] \stdClass $bad): void {} // E
 
 final readonly class ReadonlyClass
 {

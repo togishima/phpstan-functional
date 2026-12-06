@@ -1,0 +1,15 @@
+# Strict preset (v0.2): the recommended preset plus the P2 rules (design §4 "Next / 任意").
+# - functional.noMutablePropertyType: known mutable property types (DateTime, ArrayObject, ...)
+# - functional.immutableParameter: parameters are read-only unless #[Mutable]
+# Both stay OFF in presets/recommended.neon. Unknown property types (mixed, object,
+# interfaces, non-final classes, ...) are reported here (reportUnknownTypes); the
+# recommended/default behaviour is fail-open. Override any switch in your own config.
+includes:
+    - recommended.neon
+
+parameters:
+    functional:
+        reportUnknownTypes: true
+        rules:
+            noMutablePropertyType: true
+            immutableParameter: true
