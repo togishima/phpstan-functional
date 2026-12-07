@@ -6,9 +6,10 @@ declare(strict_types=1);
  * Performance smoke (design §10): analyse the generated fixture with and without the
  * extension under identical conditions and report the median wall-clock time.
  *
- *   php bench.php [runs=5] [parallel|single]
+ *   php bench.php [runs=5] [parallel|single] [preset=recommended]
  *
  * "single" pins PHPStan to one worker process (less scheduling noise on small machines).
+ * The preset is any file in presets/ (recommended, strict, experimental).
  *
  * Both variants use the same level, paths, tmpDir layout, parallel settings and PHP
  * binary. The result cache is cleared before every run, so every run is a cold full
@@ -18,6 +19,11 @@ declare(strict_types=1);
 $runs = (int) ($argv[1] ?? 5);
 $packageRoot = dirname(__DIR__, 2);
 $mode = $argv[2] ?? 'parallel';
+$preset = $argv[3] ?? 'recommended';
+if (!is_file("{$packageRoot}/presets/{$preset}.neon")) {
+    fwrite(STDERR, "Unknown preset: {$preset}\n");
+    exit(1);
+}
 $fixture = $packageRoot . '/build/perf-fixture';
 $work = $packageRoot . '/build/perf-work';
 @mkdir($work, 0777, true);
@@ -37,7 +43,7 @@ $common = <<<NEON
 
 $configs = [
     'without' => sprintf($common, $work . '/tmp-without') . "\n",
-    'with' => "includes:\n    - {$packageRoot}/presets/recommended.neon\n" . sprintf($common, $work . '/tmp-with') . "\n    functional:\n        includeNamespaces:\n            - 'Perf'\n",
+    'with' => "includes:\n    - {$packageRoot}/presets/{$preset}.neon\n" . sprintf($common, $work . '/tmp-with') . "\n    functional:\n        includeNamespaces:\n            - 'Perf'\n",
 ];
 
 $phpstan = $packageRoot . '/vendor/bin/phpstan';
@@ -80,7 +86,7 @@ function median(array $values): float
     return count($values) % 2 === 1 ? $values[$mid] : ($values[$mid - 1] + $values[$mid]) / 2;
 }
 
-printf("mode=%s php=%s\n", $mode, PHP_VERSION);
+printf("mode=%s preset=%s php=%s\n", $mode, $preset, PHP_VERSION);
 foreach ($times as $name => $values) {
     printf("%-8s runs=%s median=%.3fs errors=%s\n", $name, implode(',', array_map(static fn (float $t): string => sprintf('%.3f', $t), $values)), median($values), $errorCounts[$name] ?? '?');
 }

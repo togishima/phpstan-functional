@@ -1,0 +1,20 @@
+# Experimental preset (P3): the strict preset plus the three experimental rules
+# (design §11 P3, ADR 0002 verdicts: Narrowed-Go). Nothing else changes compared with
+# presets/strict.neon.
+# - functional.noReassignment: local variables and parameters are bound once
+#   (fail-open inside loop bodies, see docs/rules/functional.noReassignment.md)
+# - functional.deepImmutability: readonly/final-readonly classes are immutable through their
+#   whole object graph (Unknown types are always reported)
+# - functional.hiddenMutation: state changes hidden behind calls and child objects (needs a
+#   whole-program, directory analysis; files-only runs skip cross-file findings)
+# These rules may change or be removed in any release. Include one preset only (this one
+# already includes strict and recommended). Override any switch in your own config.
+includes:
+    - strict.neon
+
+parameters:
+    functional:
+        rules:
+            noReassignment: true
+            deepImmutability: true
+            hiddenMutation: true

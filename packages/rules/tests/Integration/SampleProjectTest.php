@@ -186,10 +186,20 @@ final class SampleProjectTest extends TestCase
      */
     private function strictConfig(string $extraPath, string $functional = ''): string
     {
-        $file = $this->tmp . '/strict-' . bin2hex(random_bytes(4)) . '.neon';
+        return $this->presetConfig('strict', $extraPath, $functional);
+    }
+
+    /**
+     * Like strictConfig(), for any preset in presets/.
+     *
+     * @param string $functional extra lines under `parameters.functional` (8-space indented)
+     */
+    private function presetConfig(string $preset, string $extraPath, string $functional = ''): string
+    {
+        $file = $this->tmp . '/' . $preset . '-' . bin2hex(random_bytes(4)) . '.neon';
         file_put_contents($file, sprintf(
             "includes:\n    - %s\nparameters:\n    level: 8\n    paths:\n        - %s\n        - %s\n    functional:\n        includeNamespaces:\n            - 'Shop'\n%s",
-            realpath(self::PACKAGE_ROOT . '/presets/strict.neon'),
+            realpath(self::PACKAGE_ROOT . '/presets/' . $preset . '.neon'),
             realpath(self::PROJECT . '/src'),
             $extraPath,
             $functional,
@@ -228,6 +238,354 @@ final class SampleProjectTest extends TestCase
         [, $noParams] = $this->analyse($this->strictConfig($file, "        rules:\n            immutableParameter: false\n"));
         self::assertNotContains([$file, 16, 'functional.immutableParameter'], $noParams);
         self::assertContains([$file, 10, 'functional.noMutablePropertyType'], $noParams);
+    }
+
+    /**
+     * Experimental functional.noReassignment (P3): off in recommended and strict, enabled by
+     * its switch. Line 10 is reported directly, line 14 through the collectors
+     * (maybe-assigned), the loop-local on line 17 is allowed and line 20 is suppressed with
+     * PHPStan's native ignore comment.
+     */
+    public function testNoReassignmentIsOffInPresetsAndCanBeEnabled(): void
+    {
+        $file = $this->tmp . '/Reassign.php';
+        file_put_contents($file, <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Shop\Domain;
+
+            /** @param list<int> $xs */
+            function reassign(array $xs, bool $cond): int
+            {
+                $a = 1; $a = 2;
+                if ($cond) {
+                    $v = 1;
+                }
+                $v = 2;
+                $sum = 0;
+                foreach ($xs as $x) {
+                    $double = $x * 2;
+                }
+                $b = 1;
+                $b = 2; // @phpstan-ignore functional.noReassignment
+
+                return $a + $v + $sum + $b + ($double ?? 0);
+            }
+            PHP);
+        $only = static fn (array $errors): array => array_values(array_filter(
+            $errors,
+            static fn (array $e): bool => $e[0] === $file && $e[2] === 'functional.noReassignment',
+        ));
+
+        [, $recommended] = $this->analyse($this->config("parameters:\n    paths:\n        - {$file}\n"));
+        self::assertSame([], $only($recommended));
+
+        [, $strict] = $this->analyse($this->strictConfig($file));
+        self::assertSame([], $only($strict));
+
+        [, $enabled] = $this->analyse($this->strictConfig($file, "        rules:\n            noReassignment: true\n"));
+        self::assertSame([
+            [$file, 10, 'functional.noReassignment'],
+            [$file, 14, 'functional.noReassignment'],
+        ], $only($enabled));
+    }
+
+    /**
+     * Experimental functional.deepImmutability (P3): off in recommended and strict, enabled by
+     * its switch, wired to the shared mutable/immutable types and to its own max depth.
+     * With noMutablePropertyType on (strict), the direct DateTime on line 19 belongs to
+     * that rule only; the generic trace on line 18 and the raw Box reached through Leaf
+     * (line 20, unknown T) are deepImmutability's. Leaf::$inner itself (line 26) is
+     * unknown too. With DateTime configured immutable, line 18 passes; maxDepth 2 turns the
+     * Leaf path (Order -> Leaf -> Box) into a depth-cap unknown.
+     */
+    public function testDeepImmutabilityIsOffInPresetsAndCanBeEnabled(): void
+    {
+        $file = $this->tmp . '/Deep.php';
+        file_put_contents($file, <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Shop\Domain;
+
+            /** @template T */
+            final readonly class Box
+            {
+                /** @param T $value */
+                public function __construct(public mixed $value) {}
+            }
+
+            final readonly class Order
+            {
+                /** @param Box<\DateTime> $box */
+                public function __construct(
+                    public Box $box,
+                    public \DateTime $at,
+                    public Leaf $leaf,
+                ) {}
+            }
+
+            final readonly class Leaf
+            {
+                public function __construct(public Box $inner) {}
+            }
+            PHP);
+        $only = static fn (array $errors): array => array_values(array_filter(
+            $errors,
+            static fn (array $e): bool => $e[0] === $file && in_array($e[2], ['functional.deepImmutability', 'functional.noMutablePropertyType'], true),
+        ));
+
+        [, $recommended] = $this->analyse($this->config("parameters:\n    paths:\n        - {$file}\n"));
+        self::assertSame([], $only($recommended));
+
+        [, $strict] = $this->analyse($this->strictConfig($file, "        reportUnknownTypes: false\n"));
+        self::assertSame([[$file, 19, 'functional.noMutablePropertyType']], $only($strict));
+
+        [, $enabled] = $this->analyse($this->strictConfig($file, "        reportUnknownTypes: false\n        rules:\n            deepImmutability: true\n"));
+        self::assertSame([
+            [$file, 18, 'functional.deepImmutability'],
+            [$file, 19, 'functional.noMutablePropertyType'],
+            [$file, 20, 'functional.deepImmutability'],
+            [$file, 26, 'functional.deepImmutability'],
+        ], $only($enabled));
+
+        [, $configured] = $this->analyse($this->strictConfig($file, "        reportUnknownTypes: false\n        immutableTypes:\n            - 'DateTime'\n        deepImmutabilityMaxDepth: 2\n        rules:\n            deepImmutability: true\n"));
+        self::assertSame([
+            [$file, 20, 'functional.deepImmutability'],
+            [$file, 26, 'functional.deepImmutability'],
+        ], $only($configured));
+    }
+
+    private const array EXPERIMENTAL_RULES = ['noReassignment', 'deepImmutability', 'hiddenMutation'];
+
+    /**
+     * presets/experimental.neon is presets/strict.neon with exactly the three experimental
+     * switches turned on: every other resolved parameter is identical. The experimental
+     * switches are off in recommended and strict.
+     */
+    public function testExperimentalPresetFlipsOnlyTheExperimentalSwitches(): void
+    {
+        $recommended = $this->dumpParameters('recommended');
+        $strict = $this->dumpParameters('strict');
+        $experimental = $this->dumpParameters('experimental');
+
+        // The lists of included config files differ by construction.
+        $ignored = ['additionalConfigFiles', 'allConfigFiles'];
+        $diff = [];
+        foreach (array_diff_key($experimental + $strict, array_flip($ignored)) as $key => $_) {
+            $before = $strict[$key] ?? '(absent)';
+            $after = $experimental[$key] ?? '(absent)';
+            if ($before !== $after) {
+                $diff[$key] = [$before, $after];
+            }
+        }
+        ksort($diff);
+        $expected = [];
+        foreach (self::EXPERIMENTAL_RULES as $rule) {
+            $expected['functional.rules.' . $rule] = [false, true];
+        }
+        ksort($expected);
+        self::assertSame($expected, $diff);
+
+        foreach (self::EXPERIMENTAL_RULES as $rule) {
+            self::assertFalse($recommended['functional.rules.' . $rule]);
+            self::assertFalse($strict['functional.rules.' . $rule]);
+        }
+    }
+
+    /**
+     * A Shop\Domain file with one finding per experimental rule: noReassignment (line 41),
+     * hiddenMutation (line 39) and a generic property (line 21) that deepImmutability traces
+     * only while noMutablePropertyType does not report it (reportUnknownTypes: false).
+     */
+    private function experimentalSample(): string
+    {
+        $file = $this->tmp . '/Experimental.php';
+        file_put_contents($file, <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Shop\Domain;
+
+            use PhpstanFunctional\Attribute\Mutable;
+            use PhpstanFunctional\Attribute\Mutates;
+
+            /** @template T */
+            final readonly class Crate
+            {
+                /** @param T $value */
+                public function __construct(public mixed $value) {}
+            }
+
+            final readonly class Shipment
+            {
+                /** @param Crate<\DateTime> $crate */
+                public function __construct(
+                    public Crate $crate,
+                    public \DateTime $at,
+                ) {}
+            }
+
+            final class Tally
+            {
+                #[Mutable(reason: 'Running total')]
+                private int $count = 0;
+
+                #[Mutates(reason: 'Count one more')]
+                public function add(): void
+                {
+                    $this->count++;
+                }
+
+                public function addTwice(): int
+                {
+                    $this->add();
+                    $n = 1;
+                    $n = 2;
+
+                    return $n;
+                }
+            }
+            PHP);
+
+        return $file;
+    }
+
+    /**
+     * Under the experimental preset the findings are exactly strict's plus the experimental
+     * identifiers. strict's reportUnknownTypes makes noMutablePropertyType report the
+     * generic Crate<DateTime> property (its T is Unknown to that rule), so deepImmutability
+     * stays silent there (no double report); with reportUnknownTypes: false the same
+     * property moves to deepImmutability.
+     */
+    public function testExperimentalPresetAddsOnlyExperimentalFindings(): void
+    {
+        $file = $this->experimentalSample();
+        $experimentalIds = array_map(static fn (string $rule): string => 'functional.' . $rule, self::EXPERIMENTAL_RULES);
+        $split = static function (array $errors) use ($experimentalIds): array {
+            $experimental = [];
+            $other = [];
+            foreach ($errors as $error) {
+                if (in_array($error[2], $experimentalIds, true)) {
+                    $experimental[] = $error;
+                } else {
+                    $other[] = $error;
+                }
+            }
+
+            return [$experimental, $other];
+        };
+
+        [, $strict] = $this->analyse($this->presetConfig('strict', $file));
+        [, $experimental] = $this->analyse($this->presetConfig('experimental', $file));
+        [$added, $rest] = $split($experimental);
+
+        self::assertSame($strict, $rest, 'every non-experimental finding is unchanged');
+        self::assertSame([
+            [$file, 39, 'functional.hiddenMutation'],
+            [$file, 41, 'functional.noReassignment'],
+            // The legacy foreach-by-reference body overwrites its loop variable.
+            ['src/Legacy/Cart.php', 45, 'functional.noReassignment'],
+        ], $added);
+        self::assertContains([$file, 21, 'functional.noMutablePropertyType'], $experimental);
+        self::assertSame([], $this->errorsIn($experimental, 'src/Domain/'));
+
+        [, $noUnknown] = $this->analyse($this->presetConfig('experimental', $file, "        reportUnknownTypes: false\n"));
+        $properties = array_values(array_filter(
+            $noUnknown,
+            static fn (array $e): bool => $e[0] === $file && in_array($e[2], ['functional.deepImmutability', 'functional.noMutablePropertyType'], true),
+        ));
+        self::assertSame([
+            [$file, 21, 'functional.deepImmutability'],
+            [$file, 22, 'functional.noMutablePropertyType'],
+        ], $properties);
+
+        foreach ([$experimental, $noUnknown] as $errors) {
+            $lines = array_map(
+                static fn (array $e): string => $e[0] . ':' . $e[1],
+                array_filter($errors, static fn (array $e): bool => in_array($e[2], ['functional.deepImmutability', 'functional.noMutablePropertyType'], true)),
+            );
+            self::assertSame(array_values(array_unique($lines)), array_values($lines), 'no property reported by both rules');
+        }
+    }
+
+    #[DataProvider('experimentalRules')]
+    public function testEachExperimentalRuleCanBeDisabled(string $rule): void
+    {
+        $file = $this->experimentalSample();
+        $functional = "        reportUnknownTypes: false\n";
+
+        [, $all] = $this->analyse($this->presetConfig('experimental', $file, $functional));
+        [, $without] = $this->analyse($this->presetConfig('experimental', $file, $functional . "        rules:\n            {$rule}: false\n"));
+
+        self::assertContains('functional.' . $rule, array_column($all, 2));
+        self::assertSame(
+            array_values(array_filter($all, static fn (array $e): bool => $e[2] !== 'functional.' . $rule)),
+            $without,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function experimentalRules(): iterable
+    {
+        foreach (self::EXPERIMENTAL_RULES as $rule) {
+            yield $rule => [$rule];
+        }
+    }
+
+    /**
+     * Baselines absorb the experimental findings too, including the collector-based ones
+     * (hiddenMutation, noReassignment after a partial initialization), and new code is
+     * still reported.
+     */
+    public function testBaselineWithExperimentalPreset(): void
+    {
+        $file = $this->experimentalSample();
+        $config = $this->presetConfig('experimental', $file, "        reportUnknownTypes: false\n");
+        $baseline = $this->tmp . '/phpstan-baseline.neon';
+
+        [$generateExit] = $this->analyse($config, ['--generate-baseline=' . $baseline]);
+        self::assertSame(0, $generateExit);
+        $contents = (string) file_get_contents($baseline);
+        foreach (self::EXPERIMENTAL_RULES as $rule) {
+            self::assertStringContainsString('functional.' . $rule, $contents);
+        }
+
+        $withBaseline = $this->tmp . '/with-baseline.neon';
+        file_put_contents($withBaseline, "includes:\n    - {$config}\n    - {$baseline}\n");
+        [$exitCode, $errors] = $this->analyse($withBaseline);
+        self::assertSame(0, $exitCode);
+        self::assertSame([], $errors);
+
+        mkdir($this->tmp . '/new');
+        file_put_contents($this->tmp . '/new/Fresh.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            namespace Shop\Domain;
+
+            function fresh(bool $cond): int
+            {
+                if ($cond) {
+                    $v = 1;
+                }
+                $v = 2;
+
+                return $v;
+            }
+            PHP);
+        $withNewCode = $this->tmp . '/with-new-code.neon';
+        file_put_contents($withNewCode, "includes:\n    - {$withBaseline}\nparameters:\n    paths:\n        - {$this->tmp}/new\n");
+        [$exitCode, $errors] = $this->analyse($withNewCode);
+        self::assertSame(1, $exitCode);
+        self::assertSame([[$this->tmp . '/new/Fresh.php', 12, 'functional.noReassignment']], $errors);
     }
 
     public function testConfiguredMutableTypesAreAppliedFromNeon(): void
@@ -378,6 +736,52 @@ final class SampleProjectTest extends TestCase
         sort($errors);
 
         return [$exitCode, $errors];
+    }
+
+    /**
+     * Resolved parameters (`phpstan dump-parameters --json`) of a config that only includes
+     * presets/<preset>.neon, flattened to dotted keys. Lists are kept whole.
+     *
+     * @return array<string, mixed>
+     */
+    private function dumpParameters(string $preset): array
+    {
+        $config = $this->tmp . '/dump-' . $preset . '.neon';
+        file_put_contents($config, sprintf(
+            "includes:\n    - %s\nparameters:\n    level: 8\n    paths:\n        - %s\n",
+            realpath(self::PACKAGE_ROOT . '/presets/' . $preset . '.neon'),
+            realpath(self::PROJECT . '/src'),
+        ));
+        $command = [
+            PHP_BINARY,
+            self::PACKAGE_ROOT . '/vendor/bin/phpstan',
+            'dump-parameters',
+            '--json',
+            '--configuration=' . $config,
+        ];
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, realpath(self::PACKAGE_ROOT) ?: null);
+        self::assertIsResource($process);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $stderr);
+        $parameters = json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($parameters);
+
+        $flat = [];
+        $walk = static function (array $values, string $prefix) use (&$walk, &$flat): void {
+            foreach ($values as $key => $value) {
+                if (is_array($value) && $value !== [] && !array_is_list($value)) {
+                    $walk($value, $prefix . $key . '.');
+                } else {
+                    $flat[$prefix . $key] = $value;
+                }
+            }
+        };
+        $walk($parameters, '');
+
+        return $flat;
     }
 
     /**

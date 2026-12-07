@@ -267,11 +267,11 @@ final class TypeMutabilityClassifier
 
     /**
      * Instance properties declared by the class and its parents (incl. private ones and
-     * those from traits), each with its declaring class.
+     * those from traits), each with its declaring class. Shared with DeepImmutabilityAnalyzer.
      *
      * @return list<array{ClassReflection, \PHPStan\Reflection\Php\PhpPropertyReflection}>
      */
-    private static function instanceProperties(ClassReflection $class): array
+    public static function instanceProperties(ClassReflection $class): array
     {
         $properties = [];
         for ($current = $class; $current !== null; $current = $current->getParentClass()) {
@@ -295,10 +295,13 @@ final class TypeMutabilityClassifier
     }
 
     /**
+     * Parses configured class names (functional.mutableTypes / immutableTypes). Shared with
+     * DeepImmutabilityAnalyzer.
+     *
      * @param list<string> $names
      * @return list<ObjectType>
      */
-    private static function objectTypes(array $names, string $optionName): array
+    public static function objectTypes(array $names, string $optionName): array
     {
         $types = [];
         foreach ($names as $name) {

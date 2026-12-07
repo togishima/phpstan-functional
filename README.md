@@ -4,12 +4,13 @@ PHPStan rules for pragmatic functional programming in PHP: **immutable by defaul
 explicit mutation**. This is a set of static checks for CI, not a language extension. See
 [docs/design.md](docs/design.md).
 
-**Status: v0.2 (unreleased).** All six MVP rules and the two opt-in P2 rules
-(`noMutablePropertyType`, `immutableParameter`) are implemented. Compatibility and the
-spike results are in [ADR 0001](docs/adr/0001-p0-feasibility.md). P1 decisions and
-performance numbers are in [docs/p1-note.md](docs/p1-note.md), P2 decisions in
-[docs/p2-note.md](docs/p2-note.md). A passing analysis is not a
-proof of immutability; each rule page lists what it does **not** analyse.
+**Status: v0.3 (unreleased).** All six MVP rules, the two opt-in P2 rules
+(`noMutablePropertyType`, `immutableParameter`) and three **experimental** P3 rules
+(`noReassignment`, `deepImmutability`, `hiddenMutation`; see
+[Experimental rules](#experimental-rules)) are implemented. See the
+[documentation index](#documentation) for the design, ADRs and per-phase notes. A passing
+analysis is not a proof of immutability; each rule page lists what it does **not**
+analyse.
 
 ## Install
 
@@ -85,6 +86,18 @@ includes:
 | `functional.reportUnknownTypes` | `false` | `false` | `true` |
 | `functional.mutableTypes` / `functional.immutableTypes` | `[]` | `[]` | `[]` |
 
+`presets/experimental.neon` includes the strict preset and additionally turns on the three
+experimental rules. Nothing else changes (integration-tested by comparing the resolved
+parameters of both presets). Read [Experimental rules](#experimental-rules) before using
+it.
+
+| Parameter | `services.neon` | `recommended.neon` | `strict.neon` | `experimental.neon` |
+|---|---|---|---|---|
+| `functional.rules.noReassignment` | `false` | `false` | `false` | `true` |
+| `functional.rules.deepImmutability` | `false` | `false` | `false` | `true` |
+| `functional.rules.hiddenMutation` | `false` | `false` | `false` | `true` |
+| `functional.deepImmutabilityMaxDepth` | `16` | `16` | `16` | `16` |
+
 Including only `config/services.neon` registers the services but enables no rule. All keys
 are validated by `parametersSchema`, so a typo in a key is a configuration error.
 
@@ -100,6 +113,9 @@ are validated by `parametersSchema`, so a typo in a key is a configuration error
 | [`functional.mutableStaticState`](docs/rules/functional.mutableStaticState.md) | No static properties |
 | [`functional.noMutablePropertyType`](docs/rules/functional.noMutablePropertyType.md) | *(opt-in, strict preset)* Properties must not hold known mutable types (`DateTime`, `ArrayObject`, ...), also inside unions and arrays |
 | [`functional.immutableParameter`](docs/rules/functional.immutableParameter.md) | *(opt-in, strict preset)* Parameters are read-only unless `#[Mutable]`: no writes, `#[Mutates]` calls or by-reference passing |
+| [`functional.noReassignment`](docs/rules/functional.noReassignment.md) | *(experimental)* Local variables and parameters are bound once |
+| [`functional.deepImmutability`](docs/rules/functional.deepImmutability.md) | *(experimental)* `readonly` / final-readonly classes are immutable through their whole object graph, including generic arguments |
+| [`functional.hiddenMutation`](docs/rules/functional.hiddenMutation.md) | *(experimental)* Calls on `$this` state that mutate (directly or transitively) and child-object writes need `#[Mutates]` on the caller |
 
 Identifiers are stable. Use them in `ignoreErrors` and in baselines.
 
@@ -134,6 +150,67 @@ function cancel(#[Mutable(reason: 'Command updates its argument')] Order $order)
 
 For properties, both declarations are required, and neither replaces the other. A reason must resolve to a
 non-blank string, normally a literal. There is no class-wide permission in the MVP.
+
+## Experimental rules
+
+These three rules ship as **experimental** (design §11 P3; each got a "Narrowed-Go" verdict
+in [ADR 0002](docs/adr/0002-p3-experimental-feasibility.md)). They are off in
+`config/services.neon`, `recommended.neon` and `strict.neon`, and on in
+`presets/experimental.neon`. Their messages, scope and switches may change in any release,
+and they have **not** been calibrated on real-world code. Every limit below is a place
+where the rule stays silent (fail-open) or behaves differently than you might assume.
+
+**[`functional.noReassignment`](docs/rules/functional.noReassignment.md)**: no rebinding
+of locals and parameters.
+
+- Exemption is only PHPStan's native `// @phpstan-ignore functional.noReassignment` (PHP has
+  no attributes on local variables). Imperative `for` counters (`$i++`) are always reported.
+- **Fail-open:** a partial initialization *inside a loop body* (`foreach (...) { if ($c) {
+  $v = 1; } $v = 2; }`) is not reported, and neither is a value carried across iterations
+  by a variable first assigned inside the loop (`$prev = $x` at the end of the body). The
+  public Scope API cannot tell these apart from fresh per-iteration variables.
+- **Fail-open:** code after `extract()` or variable-variables, `$$name = ...`, reference
+  assignment and writes through references, by-reference arguments (`sort($xs)`),
+  `catch (E $e)` rebinding, `static`/`global` declarations, superglobals, and file-level
+  code outside functions.
+
+**[`functional.deepImmutability`](docs/rules/functional.deepImmutability.md)**: classes
+that claim immutability (native `readonly class`, or `final` with only readonly
+properties) must be immutable through the whole object graph.
+
+- **Unknown is always reported.** Interfaces, abstract and non-final classes, `Closure`,
+  `mixed`, `object`, `callable`, intersections, generic classes used without type
+  arguments, and graphs deeper than `deepImmutabilityMaxDepth` cannot be shown immutable
+  and are findings. There is no fail-open switch for this rule. Expect a high Unknown rate
+  on code that stores interfaces or framework/vendor objects. The rate on real code has not
+  been measured.
+- **Inside the experimental preset it is mostly silent.** It never reports a property that
+  `noMutablePropertyType` reports, and the strict preset's `reportUnknownTypes: true` makes
+  that rule report every Unknown, including generic properties such as `Box<DateTime>`.
+  On this rule's test fixtures the experimental preset adds no `deepImmutability` finding.
+  Add `reportUnknownTypes: false` to get its generic traces and deep paths (the shallow
+  rule then reports known mutable types only).
+- Method bodies are not analysed. Inherited generic specializations (`@extends
+  Box<DateTime>`) are re-checked only when another checked class reaches the child.
+
+**[`functional.hiddenMutation`](docs/rules/functional.hiddenMutation.md)**: state changes
+hidden behind calls (`$this->child->increment()`, transitively) and child-object writes.
+
+- **Needs whole-program analysis.** It decides a call by what the called method does across
+  files. Run it on directories (CI).
+- **Single-file degradation:** when PHPStan is given only files (`phpstan analyse
+  src/Order.php`, editor or pre-commit integrations passing changed files), every
+  cross-file finding is **silently dropped**. Only same-file calls, child-object writes and
+  closures are reported. A clean files-only run says nothing about cross-file mutation.
+- **Fail-open:** dynamic calls (`$this->{$m}()`, `$fn()`), receivers typed
+  `mixed`/`object`, calls on call results and aliases of `$this`, interface or abstract
+  calls whose declaration lacks `#[Mutates]` (implementations are never guessed),
+  `__call`/`__set` magic and property hooks. Methods outside the analysed paths
+  (`vendor/`) count only through their own `#[Mutates]`.
+- It checks *mutation-free*, not *pure*: I/O, time and randomness are not reported.
+
+Performance with the experimental preset is recorded in
+[docs/p3-note.md](docs/p3-note.md#performance-design-10).
 
 ## Adoption (design §9)
 
@@ -172,7 +249,20 @@ Live side-by-side runs of `shipmonk/phpstan-rules`, `phpstan/phpstan-strict-rule
   `#[Mutates]`. PHPStan-independent.
 - `packages/rules`: `phpstan-functional/rules`, holding the rules, `config/services.neon`
   and `presets/`.
-- `docs/`: the design, ADRs, the rule pages and the P1/P2 notes.
+- `docs/`: see [Documentation](#documentation).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/design.md](docs/design.md) | Design (Japanese): goals, non-goals, rule catalogue, phases |
+| [docs/adr/0001-p0-feasibility.md](docs/adr/0001-p0-feasibility.md) | P0 spike: PHPStan API feasibility, compatibility |
+| [docs/adr/0002-p3-experimental-feasibility.md](docs/adr/0002-p3-experimental-feasibility.md) | P3 probes and the verdict for each experimental rule |
+| [docs/p1-note.md](docs/p1-note.md) | v0.1 MVP: decisions, performance of the recommended preset |
+| [docs/p2-note.md](docs/p2-note.md) | v0.2: `noMutablePropertyType`, `immutableParameter`, strict preset |
+| [docs/p3-note.md](docs/p3-note.md) | v0.3: experimental rules and preset, performance of all presets, verification matrix |
+| [docs/rules/](docs/rules/) | One page per rule identifier |
+| [docs/research/](docs/research/) | Existing OSS survey, live coexistence checks, `phpstan-effect-system` check, P0 review |
 
 ## Development
 
@@ -182,4 +272,5 @@ php8.4 ~/.local/bin/composer install
 php8.4 vendor/bin/phpunit                        # rules, integration (real phpstan binary), baseline
 php8.4 vendor/bin/phpstan analyse                # self-analysis at level max + bleedingEdge
 php8.4 tests/Performance/bench.php 5 parallel    # performance smoke (design §10)
+php8.4 tests/Performance/bench.php 5 parallel experimental   # same with another preset
 ```

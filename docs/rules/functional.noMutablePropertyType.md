@@ -84,7 +84,9 @@ leading backslashes are tolerated, an empty entry is a configuration error.
 - Method bodies and where a value comes from: only the declared property type is checked.
   A property typed `Money` is not checked for what `Money` does internally beyond the
   evidence rule.
-- Generic type arguments of objects, and template parameters beyond their bound.
+- Generic type arguments of objects, and template parameters beyond their bound (the
+  experimental `functional.deepImmutability` substitutes them; see its page for how the
+  two rules split findings).
 - Types that are unknown by default (see above), unless `reportUnknownTypes` is on.
 - Local variables, parameters and return types.
 - Traits: trait properties are reported once per using class.

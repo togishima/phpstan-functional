@@ -219,3 +219,25 @@ Full command transcripts, Composer rejections, and JSON outputs are in [docs/res
 - **PHP version matrix for the new probes:** The full 108-test suite (including the new probes) was verified on PHP `8.4.28` across PHPStan `2.4.0` and `2.1.18`; PHP `8.3`, `8.5`, and `8.6` were not run for the new probe tests (PHP `8.3.37` and `8.6.0` were tested only for `phpstan-effect-system` Composer dry-runs).
 - **Intermediate PHPStan versions:** Versions between `2.1.18` and `2.4.0` were not tested.
 - **Real-world false-positive rate:** `noReassignment` on idiomatic PHP loops and `deepImmutability` `Unknown` rate on third-party libraries remain to be calibrated in Units P3-2..P3-5.
+
+---
+
+## Addendum (2026-12-07, P3-5)
+
+- All three verdicts were implemented as Narrowed-Go (P3-2..P3-4) and are wired into the
+  new `presets/experimental.neon` (= `strict.neon` + the three switches; nothing else
+  differs). Design question 2 (duplicate diagnostics between `noMutablePropertyType` and
+  `deepImmutability`) is answered: zero properties reported by both, integration-tested.
+  Inside the preset, `deepImmutability` is largely shadowed because strict's
+  `reportUnknownTypes: true` hands every Unknown and generic property to
+  `noMutablePropertyType`; see [p3-note.md](../p3-note.md#interpretations-p3-5).
+- **10k-line performance overhead** (open risk above): measured on the P1 fixture,
+  experimental preset +11.1 % (parallel) / +8.6 % (single), within the ≤ 15 % target; the
+  fixture does not exercise deep generic graphs or long call chains
+  ([p3-note.md](../p3-note.md#performance-design-10)).
+- **PHP version matrix** (open risk above): the full suite, including the P3 rules, ran on
+  PHP 8.3–8.6 × PHPStan 2.4.0 and 2.1.18; results in
+  [p3-note.md](../p3-note.md#verification-matrix).
+- Still open: warm result cache with the noReassignment/deepImmutability paths (only
+  hiddenMutation's was tested in P3-4), intermediate PHPStan versions, and the real-world
+  false-positive and Unknown rates.

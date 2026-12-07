@@ -28,6 +28,9 @@ parameters:
         # (mixed, object, interfaces, non-final classes, ...). Fail-open (false) by default;
         # presets/strict.neon turns it on.
         reportUnknownTypes: false
+        # functional.deepImmutability (experimental): classes on the stack before a type is
+        # given up as unknown (ends non-regular generic recursion such as Wrap<list<T>>).
+        deepImmutabilityMaxDepth: 16
         # Per-rule switches (the key is the identifier without the "functional." prefix).
         rules:
             requireReadonly: false
@@ -38,6 +41,10 @@ parameters:
             mutableStaticState: false
             noMutablePropertyType: false
             immutableParameter: false
+            # Experimental (P3): enabled only by presets/experimental.neon.
+            noReassignment: false
+            deepImmutability: false
+            hiddenMutation: false
 
 parametersSchema:
     functional: structure([
@@ -48,6 +55,7 @@ parametersSchema:
         mutableTypes: listOf(string())
         immutableTypes: listOf(string())
         reportUnknownTypes: bool()
+        deepImmutabilityMaxDepth: int()
         rules: structure([
             requireReadonly: bool()
             invalidMutable: bool()
@@ -57,6 +65,9 @@ parametersSchema:
             mutableStaticState: bool()
             noMutablePropertyType: bool()
             immutableParameter: bool()
+            noReassignment: bool()
+            deepImmutability: bool()
+            hiddenMutation: bool()
         ])
     ])
 
@@ -102,6 +113,20 @@ conditionalTags:
         phpstan.collector: %functional.rules.immutableParameter%
     PhpstanFunctional\Collector\ClosureParameterMutationCollector:
         phpstan.collector: %functional.rules.immutableParameter%
+    PhpstanFunctional\Rule\NoReassignmentRule:
+        phpstan.rules.rule: %functional.rules.noReassignment%
+    PhpstanFunctional\Rule\NoReassignmentPossiblyAssignedRule:
+        phpstan.rules.rule: %functional.rules.noReassignment%
+    PhpstanFunctional\Collector\PossibleReassignmentCollector:
+        phpstan.collector: %functional.rules.noReassignment%
+    PhpstanFunctional\Collector\LoopEntryCollector:
+        phpstan.collector: %functional.rules.noReassignment%
+    PhpstanFunctional\Rule\DeepImmutabilityRule:
+        phpstan.rules.rule: %functional.rules.deepImmutability%
+    PhpstanFunctional\Rule\HiddenMutationRule:
+        phpstan.rules.rule: %functional.rules.hiddenMutation%
+    PhpstanFunctional\Collector\MutationCollector:
+        phpstan.collector: %functional.rules.hiddenMutation%
 
 services:
     -
@@ -144,3 +169,23 @@ services:
     - PhpstanFunctional\Rule\ImmutableParameterClosureRule
     - PhpstanFunctional\Collector\ClosureStructureCollector
     - PhpstanFunctional\Collector\ClosureParameterMutationCollector
+
+    - PhpstanFunctional\Rule\NoReassignmentRule
+    - PhpstanFunctional\Rule\NoReassignmentPossiblyAssignedRule
+    - PhpstanFunctional\Collector\PossibleReassignmentCollector
+    - PhpstanFunctional\Collector\LoopEntryCollector
+
+    -
+        class: PhpstanFunctional\Support\DeepImmutabilityAnalyzer
+        arguments:
+            mutableTypes: %functional.mutableTypes%
+            immutableTypes: %functional.immutableTypes%
+            maxDepth: %functional.deepImmutabilityMaxDepth%
+    -
+        class: PhpstanFunctional\Rule\DeepImmutabilityRule
+        arguments:
+            noMutablePropertyTypeEnabled: %functional.rules.noMutablePropertyType%
+            reportUnknownTypes: %functional.reportUnknownTypes%
+
+    - PhpstanFunctional\Rule\HiddenMutationRule
+    - PhpstanFunctional\Collector\MutationCollector
